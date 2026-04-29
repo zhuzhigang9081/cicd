@@ -1,16 +1,18 @@
 stages:
-  - test
+  - build
 
-test-job:
-  stage: test
+打包!:
+  stage: build
   tags:
     - mac-local-ceshi
   script:
-    - echo "Running test job"
-    - echo "连接成功"
+    - echo "连接成功,开始构建"
     - pwd
-    - ls
-    - whoami
-    - env | grep GITLAB
-    - docker --version
-    - echo "测试完成"
+    - docker build -t vue-cicd . # 在当前目录（.）构建一个 Docker 镜像，并给它起个名字叫 vue-cicd，标签是 latest。
+    - echo "构建完成"
+    - echo "镜像列表:"
+    - docker images
+    - echo "查看vue-cicd镜像"
+    - docker images | grep vue-cicd # 查看构建好的镜像
+only:
+  - main
