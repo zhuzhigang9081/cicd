@@ -14,5 +14,5 @@ stages:
     - docker images
     - echo "查看vue-cicd镜像"
     - docker images | grep vue-cicd # 查看构建好的镜像
-only:
-  - main
+  only:
+    - main
