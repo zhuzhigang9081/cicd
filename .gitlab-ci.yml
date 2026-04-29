@@ -1,0 +1,14 @@
+stages:
+  - test
+
+test-job:
+  stage: test
+  script:
+    - echo "Running test job"
+    - echo "连接成功"
+    - pwd
+    - ls
+    - whoami
+    - env | grep GITLAB
+    - docker --version
+    - echo "测试完成"
