@@ -8,7 +8,7 @@ stages:
   script:
     - echo "连接成功,开始构建"
     - pwd
-    - docker build -t vue-cicd . # 在当前目录（.）构建一个 Docker 镜像，并给它起个名字叫 vue-cicd，标签是 latest。
+    - DOCKER_BUILDKIT=0 docker build -t vue-cicd . # 在当前目录（.）构建一个 Docker 镜像，并给它起个名字叫 vue-cicd，标签是 latest。
     - echo "构建完成"
     - echo "镜像列表:"
     - docker images
