@@ -3,6 +3,8 @@ stages:
 
 test-job:
   stage: test
+  tags:
+    - mac-local-ceshi
   script:
     - echo "Running test job"
     - echo "连接成功"
