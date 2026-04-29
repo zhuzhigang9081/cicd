@@ -1,4 +1,4 @@
-FROM node:18-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 # 复制 package.json 和 package-lock.json 到工作目录
