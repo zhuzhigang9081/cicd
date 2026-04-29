@@ -7,7 +7,8 @@ COPY package*.json  ./
 RUN npm install 
 # 复制项目代码到工作目录 排除 ignore 中的文件
 COPY . .
+RUN npm run build
 
 EXPOSE 80
-
+# preview命令 要求必须先构建项目
 CMD ["npm", "run", "preview"]
