@@ -10,4 +10,4 @@ COPY . .
 
 EXPOSE 80
 
-CMD ["npm", "run", "build-only"]
+CMD ["npm", "run", "preview"]
