@@ -8,7 +8,7 @@ import HelloWorld from './components/HelloWorld.vue'
     <img alt="Vue logo" class="logo" src="@/assets/logo.svg" width="125" height="125" />
 
     <div class="wrapper">
-      <div style="line-height: 4rem">你好吗123</div>
+      <div style="line-height: 4rem">你好吗1234</div>
       <HelloWorld msg="You did it!" />
 
       <nav>
