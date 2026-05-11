@@ -9,8 +9,10 @@
 - 本地执行 `npm run build`
 - 使用 `Dockerfile` 构建镜像
 - 通过 GitLab CI 在 `main` 分支触发构建任务
-
-还没有继续走到自动部署，也就是后续要继续完善的 `CD` 部分。
+- 通过 GitLab CI 自动停止旧容器并启动新容器
+- 在本机通过 `http://localhost:8080` 访问最新部署结果
+- 手动推送镜像到 JiHuLab Container Registry
+- 手动从 JiHuLab Container Registry 拉取镜像并启动容器
 
 ## 2. 当前项目状态
 
@@ -286,6 +288,131 @@ npm run preview
 - `v0.1.0` 可以理解为 CI/Docker 初步跑通
 - `v1.0.0` 可以理解为当前这一轮构建验证阶段告一段落
 
+### 第 12 步：把 CI 推进为本地 CD 自动部署
+
+这一阶段做的事情：
+
+- 保持 Runner 仍然运行在本地 Mac 上
+- 在 `.gitlab-ci.yml` 中新增 `deploy` 阶段
+- 让流水线在镜像构建完成后自动执行本地部署
+- 部署脚本按顺序完成：
+  - 停止旧容器
+  - 删除旧容器
+  - 启动新容器
+- 将容器端口 `80` 映射到宿主机 `8080`
+
+当前流水线的核心思路已经变成：
+
+1. `build` 阶段执行 `docker build -t vue-cicd .`
+2. `deploy` 阶段执行：
+
+```bash
+docker stop vue-cicd-container || true
+docker rm vue-cicd-container || true
+docker run -d --name vue-cicd-container -p 8080:80 vue-cicd:latest
+```
+
+这一阶段的目标：
+
+- 不只是“构建成功”
+- 而是让每次推送到 `main` 后，都自动把本地运行中的前端容器更新成最新版本
+
+这一阶段踩到的一个关键点是：
+
+- `docker run` 必须加 `-d`
+
+原因是：
+
+- 你的镜像启动后会执行 `vite preview`
+- 如果不加 `-d`，容器会以前台方式运行
+- GitLab job 会一直挂着，后续命令无法正常结束
+
+所以这一步的经验可以总结为：
+
+- `CI` 负责把镜像构建出来
+- `CD` 负责把旧容器替换成新容器，并让页面可访问
+
+到这一步，你已经完成了一个最小可用的本地 CD 闭环：
+
+1. 提交代码到 `main`
+2. GitLab CI 自动触发
+3. 本地 Runner 构建新镜像
+4. 本地 Runner 停掉旧容器并启动新容器
+5. 浏览器访问 `http://localhost:8080` 查看最新结果
+
+### 第 13 步：手动接通 JiHuLab Container Registry
+
+这一阶段做的事情：
+
+- 在 JiHuLab 项目中开启并使用 Container Registry
+- 本地手动登录 `registry.jihulab.com`
+- 将本地构建好的镜像重新打成 Registry 完整路径
+- 手动将镜像 push 到 JiHuLab
+- 再从 JiHuLab 手动 pull 镜像回来
+- 使用 pull 下来的远程镜像重新运行容器
+
+这一阶段的核心意义是：
+
+- 镜像不再只存在本地 Docker 环境里
+- 镜像开始具备“远程保存、远程拉取、跨机器复用”的能力
+
+你这一阶段实际跑通的链路可以理解为：
+
+1. 本地构建镜像
+
+```bash
+DOCKER_BUILDKIT=0 docker build -t vue-cicd .
+```
+
+2. 登录 JiHuLab Registry
+
+```bash
+docker login registry.jihulab.com
+```
+
+3. 将本地镜像重新打 tag 为 Registry 路径
+
+```bash
+docker tag vue-cicd:latest registry.jihulab.com/<namespace>/<image>:latest
+```
+
+4. 手动推送镜像
+
+```bash
+docker push registry.jihulab.com/<namespace>/<image>:latest
+```
+
+5. 手动拉取镜像
+
+```bash
+docker pull registry.jihulab.com/<namespace>/<image>:latest
+```
+
+6. 用远程镜像启动容器
+
+```bash
+docker stop vue-cicd-container || true
+docker rm vue-cicd-container || true
+docker run -d --name vue-cicd-container -p 8080:80 registry.jihulab.com/<namespace>/<image>:latest
+```
+
+这一阶段也踩到了两个很典型的点：
+
+1. `push access denied` 或 `insufficient_scope`
+   - 通常意味着没有正确登录 Registry，或者登录凭证没有 `write_registry` 权限
+
+2. 本地镜像 tag 路径和 JiHuLab 项目真实 Registry 路径不一致
+   - 必须以 JiHuLab 页面里显示的真实镜像地址为准
+   - 不能只看本地镜像名随便 push
+
+这一阶段的经验可以总结为：
+
+- 本地 `docker build` 只能得到“本机镜像”
+- 只有完成 `tag + push`，镜像才真正进入远程仓库
+- 只有完成 `pull + run`，才能证明远程仓库里的镜像确实可部署
+
+到这一步，你已经从“本地单机容器化部署”进一步走到了“接通镜像仓库”的阶段。
+
 ## 4. 到目前为止，你实际上完成了什么
 
 如果把上面的过程压缩成一句话，那么当前项目已经完成了下面几件核心事情：
@@ -297,7 +424,9 @@ npm run preview
 5. 让流水线可以执行 Docker 构建
 6. 为项目编写了 Dockerfile
 7. 解决了 Node 版本、构建命令、预览命令、监听地址等常见问题
-8. 验证了当前项目可以本地构建，也可以在 CI 中按构建思路继续推进
+8. 让容器镜像可以真正运行起来，并通过端口映射访问页面
+9. 完成了基于本地 Runner 的自动部署闭环
+10. 手动打通了 JiHuLab Container Registry 的推送和拉取链路
 
 ## 5. 如果重新从头做一遍，建议按这个顺序
 
@@ -853,27 +982,29 @@ http://localhost:8080
 
 ## 8. 当前还没做完的 CD 部分
 
-你现在更偏向于完成了 `CI`，还没有完整进入 `CD`。下一阶段如果继续学习，建议按下面顺序推进：
+你现在已经完成了“本地 Runner + 本地 Docker 自动部署”的第一版 `CD`。下一阶段如果继续学习，建议按下面顺序推进：
 
 1. 先确定部署目标
    - 部署到哪台服务器
    - 是 Docker 容器部署，还是静态文件部署
 
 2. 让 CI 产出可发布制品
-   - Docker 镜像
-   - 或 `dist/` 静态资源
+   - 自动构建 Docker 镜像
+   - 自动推送到 JiHuLab Container Registry
+   - 或产出 `dist/` 静态资源
 
 3. 接入镜像仓库
    - 如 GitLab Container Registry
    - 或其他私有镜像仓库
 
-4. 在流水线中增加部署阶段
+4. 在流水线中增加完整发布阶段
    - `build`
    - `push`
+   - `pull`
    - `deploy`
 
 5. 让部署自动执行
-   - 推送到 `main` 自动部署测试环境
+   - 推送到 `main` 自动部署测试环境或本地环境
    - 打标签后部署正式环境
 
 6. 增加回滚和环境变量管理
@@ -893,4 +1024,4 @@ http://localhost:8080
 
 ## 10. 一句话总结
 
-到现在为止，这个项目已经完成了“前端项目初始化 + Docker 化 + GitLab CI 构建验证”的学习闭环，下一步最自然的方向就是继续补齐 `CD`，也就是把构建产物真正自动部署出去。
+到现在为止，这个项目已经完成了“前端项目初始化 + Docker 化 + GitLab CI + 本地自动部署 + JiHuLab 镜像仓库接通”的学习闭环，下一步最自然的方向就是把手动的镜像推送/拉取流程升级成自动化流水线，或者进一步迁移到服务器部署。
