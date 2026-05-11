@@ -1,0 +1,688 @@
+# Vue CI/CD 学习记录
+
+## 1. 文档目的
+
+这份文档用于记录当前项目从创建到现在的实际演进过程，重点不是业务开发，而是围绕 `Vue + Docker + GitLab CI` 逐步完成 CI/CD 学习实验。
+
+当前时间点是 2026-05-11，仓库当前状态已经可以：
+
+- 本地执行 `npm run build`
+- 使用 `Dockerfile` 构建镜像
+- 通过 GitLab CI 在 `main` 分支触发构建任务
+
+还没有继续走到自动部署，也就是后续要继续完善的 `CD` 部分。
+
+## 2. 当前项目状态
+
+当前项目的技术栈和工程基础如下：
+
+- 前端框架：`Vue 3`
+- 构建工具：`Vite`
+- 语言：`TypeScript`
+- 状态管理：`Pinia`
+- 路由：`Vue Router`
+- 容器化：`Docker`
+- 持续集成：`GitLab CI`
+
+当前关键文件：
+
+- `package.json`：定义本地开发、构建、预览命令
+- `.gitlab-ci.yml`：定义 GitLab CI 流水线
+- `Dockerfile`：定义镜像构建方式
+- `.dockerignore`：控制哪些文件不进入镜像构建上下文
+
+## 3. 从 0 到当前的实际步骤
+
+下面按照提交记录，把这次学习过程还原成一条更容易复盘的路径。
+
+### 第 1 步：创建代码仓库
+
+对应提交：
+
+- `e9373f2` `Initial commit`
+
+这一阶段做的事情：
+
+- 在 GitLab/JiHuLab 上创建项目
+- 生成默认的仓库说明文件
+
+这一阶段的目标：
+
+- 先拿到一个可以正常提交代码的远程仓库
+- 为后续推送前端项目和配置 CI/CD 做准备
+
+### 第 2 步：初始化 Vue 项目
+
+对应提交：
+
+- `a1a0e25` `init`
+
+这一阶段做的事情：
+
+- 使用 `Vue 3 + Vite + TypeScript` 初始化前端项目
+- 生成默认目录结构
+- 引入 `Pinia` 和 `Vue Router`
+- 生成基础配置文件，如：
+  - `vite.config.ts`
+  - `tsconfig*.json`
+  - `src/main.ts`
+  - `src/App.vue`
+  - `src/views/*`
+
+建议的复现命令可以理解为：
+
+```bash
+npm create vue@latest
+npm install
+npm run dev
+```
+
+这一阶段的目标：
+
+- 先确认前端项目能在本地跑起来
+- 为后续容器化和 CI 流水线提供最小可运行工程
+
+### 第 3 步：初始化 GitLab CI
+
+对应提交：
+
+- `dd801a4` `init gitlab ci`
+
+这一阶段做的事情：
+
+- 新增 `.gitlab-ci.yml`
+- 定义最初的测试流水线
+- 任务内容以验证 Runner 连通性为主，比如：
+  - 输出当前目录
+  - 查看环境变量
+  - 输出 `docker --version`
+
+最初的核心思路不是“直接构建成功”，而是先确认：
+
+- GitLab 能否成功触发流水线
+- Runner 是否在线
+- Runner 上是否具备基础执行环境
+
+这是 CI 学习里很重要的一步，因为很多问题其实先出在 Runner 连通性，而不是脚本本身。
+
+### 第 4 步：测试 CI 是否能连接到本地 Runner
+
+对应提交：
+
+- `0c0885c` `test`
+- `2e53941` `fix :ci 链接本地mac runner`
+
+这一阶段做的事情：
+
+- 通过修改项目内容触发流水线
+- 在 `.gitlab-ci.yml` 中增加 Runner 标签
+- 让任务明确落到本地 `mac` Runner 上执行
+
+这一阶段的目标：
+
+- 验证代码提交后，GitLab 能把任务分配到你自己的 Runner
+- 解决“流水线挂起 / 找不到可用执行器”的问题
+
+### 第 5 步：把 CI 从测试任务切到构建任务
+
+对应提交：
+
+- `4559e3f` `docker 打包`
+- `26550b9` `fix`
+- `803415b` `fix`
+
+这一阶段做的事情：
+
+- `.gitlab-ci.yml` 从最初的 `test` 阶段切换为 `build` 阶段
+- 任务脚本开始执行 `docker build -t vue-cicd .`
+- 在流水线中打印镜像列表，并用 `grep vue-cicd` 验证镜像是否存在
+- 通过 `only: main` 限制只有 `main` 分支触发该构建流程
+
+这一阶段的目标：
+
+- 不再只是验证 Runner 在线
+- 开始让 CI 真正做“可交付物构建”
+
+这一步可以理解成：CI 从“联通性测试”升级到“构建验证”。
+
+### 第 6 步：补上 Dockerfile，开始容器化前端项目
+
+对应提交：
+
+- `970c7b4` `添加 dockerfile`
+
+这一阶段做的事情：
+
+- 新增 `Dockerfile`
+- 新增 `.dockerignore`
+- 使用 `node` 镜像作为构建基础环境
+- 在容器里执行：
+  - 复制 `package.json`
+  - 安装依赖
+  - 复制项目代码
+  - 执行项目命令
+
+这是整个学习过程中的关键节点，因为从这里开始：
+
+- CI 不只是跑一段脚本
+- 而是开始构建标准化运行环境
+
+也就是说，项目开始具备“环境可复制”的能力。
+
+### 第 7 步：围绕 Node 版本和镜像细节反复调试
+
+对应提交：
+
+- `916f8bb` `修改node 为18`
+- `6b29187` `修改node22`
+- `955ad46` `fix`
+- `4d315a5` `fix`
+
+这一阶段做的事情：
+
+- 在 `Dockerfile` 中尝试不同的 Node 基础镜像版本
+- 根据构建情况调整镜像选择
+- 逐步回到能稳定满足当前项目依赖要求的配置
+
+为什么会出现这一步：
+
+- 前端脚手架、Vite、TypeScript 以及依赖版本，对 Node 版本是有要求的
+- 镜像版本不匹配时，常见问题包括：
+  - 安装依赖失败
+  - 构建命令失败
+  - 某些 CLI 行为不一致
+
+这个阶段的意义是：
+
+- 你已经开始接触 CI/CD 里非常真实的一类问题
+- 同一份代码，本地能跑，不代表容器里一定能跑
+
+### 第 8 步：持续调整 Docker 中执行的命令
+
+对应提交：
+
+- `c45fb7a` `修改打包命令`
+- `dc57e49` `切换预览脚本`
+- `fb67a00` `fix`
+- `b210d99` `fix`
+- `b1f9790` `fix:监听所以网络接口`
+
+这一阶段做的事情：
+
+- 在 `Dockerfile` 中调整启动命令和构建命令
+- 在 `package.json` 中调整 `preview` 脚本
+- 让预览服务监听外部网络接口，而不是只监听容器内部默认地址
+- 为容器访问补上端口和 `host` 参数
+
+这一阶段非常典型，说明你已经从“把镜像构建出来”进入到“让容器内服务真正可访问”的阶段。
+
+当前 `preview` 命令已经是：
+
+```bash
+npm run preview
+```
+
+对应脚本：
+
+```json
+"preview": "vite preview --port 80 --host 0.0.0.0"
+```
+
+这一步的意义：
+
+- 解决容器内服务只能本机访问的问题
+- 让浏览器或外部机器可以访问容器中的前端服务
+
+### 第 9 步：在 Docker 构建阶段真正执行前端打包
+
+当前 `Dockerfile` 的思路已经变成：
+
+1. 基于 `node:20-alpine`
+2. 复制 `package.json`
+3. 安装依赖
+4. 复制全部代码
+5. 执行 `npm run build`
+6. 暴露 `80` 端口
+7. 用 `npm run preview` 启动
+
+这说明你已经把镜像构建流程从“仅运行命令”推进成“先产出构建结果，再提供预览服务”。
+
+这一阶段对应的价值是：
+
+- 可以验证项目在容器里是否真的能完成生产构建
+- 可以为下一步部署打基础
+
+### 第 10 步：通过提交反复验证流水线
+
+对应提交：
+
+- `cf68566` `再次测试`
+- `060b882` `fix`
+- `ae02825` `fix`
+
+这一阶段做的事情：
+
+- 通过一些小改动反复触发流水线
+- 用最小修改验证 CI 配置是否稳定
+
+这是非常合理的练习方式，因为在搭 CI/CD 时：
+
+- 先保证“每次提交都能稳定触发”
+- 再去优化部署流程
+
+### 第 11 步：给阶段性结果打标签
+
+对应标签：
+
+- `v0.1.0`
+- `v1.0.0`
+
+这一阶段做的事情：
+
+- 给关键节点打版本标签
+
+这说明你的学习过程已经开始具备“里程碑意识”：
+
+- `v0.1.0` 可以理解为 CI/Docker 初步跑通
+- `v1.0.0` 可以理解为当前这一轮构建验证阶段告一段落
+
+## 4. 到目前为止，你实际上完成了什么
+
+如果把上面的过程压缩成一句话，那么当前项目已经完成了下面几件核心事情：
+
+1. 创建了一个可运行的 Vue 3 工程
+2. 把代码托管到 GitLab
+3. 配置了 GitLab CI 流水线
+4. 让流水线成功连接到本地 Mac Runner
+5. 让流水线可以执行 Docker 构建
+6. 为项目编写了 Dockerfile
+7. 解决了 Node 版本、构建命令、预览命令、监听地址等常见问题
+8. 验证了当前项目可以本地构建，也可以在 CI 中按构建思路继续推进
+
+## 5. 如果重新从头做一遍，建议按这个顺序
+
+如果以后你想重新练一次，建议按下面顺序操作。
+
+### 阶段 A：先把前端项目跑起来
+
+1. 创建 GitLab 项目
+2. 初始化 `Vue 3 + Vite + TypeScript` 工程
+3. 本地执行：
+
+```bash
+npm install
+npm run dev
+npm run build
+```
+
+4. 确认本地开发和打包没问题后再提交到仓库
+
+### 阶段 B：先打通 CI，不要一开始就上复杂部署
+
+1. 新建 `.gitlab-ci.yml`
+2. 先写最简单的测试任务：
+   - `pwd`
+   - `whoami`
+   - `docker --version`
+3. 配置并绑定 Runner 标签
+4. 提交代码，验证流水线是否成功执行
+
+## 6. 本地 Mac Runner 创建与启动步骤
+
+这一节专门记录“如何在自己的 Mac 上创建 GitLab Runner”，后面如果你重装电脑、换项目，或者 Runner 丢了，都可以直接照着做。
+
+### 6.1 先理解 Runner 是什么
+
+在你的这个项目里，Runner 的作用可以简单理解为：
+
+- GitLab 负责下发任务
+- 你本地的 Runner 负责真正执行任务
+- 当前你使用的是 `shell` 执行器
+
+也就是说，流水线里的命令实际上是在你自己的 Mac 终端环境里执行的。
+
+### 6.2 准备工作
+
+开始前，建议先确认下面几件事：
+
+1. 你已经有一个 GitLab/JiHuLab 项目
+2. 你有权限进入项目的 `Settings > CI/CD > Runners`
+3. 你的电脑已经安装好：
+   - `git`
+   - `docker`
+   - `gitlab-runner`
+
+可以先在终端检查：
+
+```bash
+git --version
+docker --version
+gitlab-runner --version
+```
+
+### 6.3 安装 gitlab-runner
+
+如果你的 Mac 还没有安装 `gitlab-runner`，常见方式是使用 Homebrew：
+
+```bash
+brew install gitlab-runner
+```
+
+安装完成后可以确认路径：
+
+```bash
+which gitlab-runner
+```
+
+在你的当前环境里，命令路径就是：
+
+```bash
+/opt/homebrew/bin/gitlab-runner
+```
+
+### 6.4 去 GitLab 页面拿 Runner 注册信息
+
+进入项目后台，一般路径是：
+
+`Project > Settings > CI/CD > Runners`
+
+然后你需要关注这几类信息：
+
+- Runner 的注册入口
+- GitLab 服务地址
+- 项目关联方式
+- 可选的标签 `tags`
+
+如果页面版本有变化，不同版本的 GitLab/JiHuLab 文案可能不一样，但核心目的都是一样的：
+
+- 把一台本地机器注册为这个项目可用的 Runner
+
+### 6.5 在本机注册 Runner
+
+在终端执行注册命令：
+
+```bash
+gitlab-runner register
+```
+
+执行过程中通常会依次询问这些内容：
+
+1. GitLab instance URL
+   - 比如：`https://jihulab.com`
+
+2. Token
+   - 填 GitLab 页面给你的注册 token 或认证信息
+
+3. Runner name
+   - 例如：`mac-local-ceshi`
+
+4. Executor
+   - 这里选：`shell`
+
+5. Tags
+   - 例如：`mac-local-ceshi`
+
+如果你想一次性用命令完成，也可以是这种思路：
+
+```bash
+gitlab-runner register \
+  --url "https://jihulab.com" \
+  --executor "shell" \
+  --description "mac-local-ceshi" \
+  --tag-list "mac-local-ceshi"
+```
+
+注册完成后，Runner 的本地配置一般会写到：
+
+```bash
+~/.gitlab-runner/config.toml
+```
+
+### 6.6 查看 Runner 配置是否生成成功
+
+注册完成后可以直接看配置文件：
+
+```bash
+ls -la ~/.gitlab-runner
+sed -n '1,200p' ~/.gitlab-runner/config.toml
+```
+
+你当前机器上的关键信息就是：
+
+- 配置目录：`~/.gitlab-runner/`
+- 配置文件：`~/.gitlab-runner/config.toml`
+- Runner 名称：`mac-local-ceshi`
+- 执行器：`shell`
+
+### 6.7 启动 Runner
+
+如果只是临时手动启动，最直接的是：
+
+```bash
+gitlab-runner run
+```
+
+如果你希望显式指定工作目录，也可以：
+
+```bash
+gitlab-runner run --working-directory ~/.gitlab-runner
+```
+
+这类启动方式的特点是：
+
+- 当前终端窗口不能关
+- 关掉终端后 Runner 通常也会停止
+
+### 6.8 把 Runner 作为服务启动
+
+如果你不想每次都手动开终端，可以考虑把它装成后台服务：
+
+```bash
+gitlab-runner install
+gitlab-runner start
+```
+
+常见辅助命令：
+
+```bash
+gitlab-runner stop
+gitlab-runner uninstall
+```
+
+如果你是通过 Homebrew 管理服务，也可能会用到：
+
+```bash
+brew services start gitlab-runner
+brew services stop gitlab-runner
+brew services list
+```
+
+注意一点：
+
+- 有些环境是“安装了二进制，但没有注册为系统服务”
+- 有些环境是“手动 `run` 就能工作”
+
+你这次找不到 Runner，最终又能重新运行起来，说明你之前很可能就是手动启动的，而不是作为常驻服务启动。
+
+### 6.9 在 GitLab 中验证 Runner 是否在线
+
+启动成功后，回到 GitLab/JiHuLab 页面检查：
+
+`Project > Settings > CI/CD > Runners`
+
+重点看两件事：
+
+1. Runner 状态是否从 `offline` 变成 `online`
+2. Runner 标签是否和 `.gitlab-ci.yml` 中的 `tags` 一致
+
+比如你的配置里现在是：
+
+```yaml
+tags:
+  - mac-local-ceshi
+```
+
+如果标签对不上，流水线任务就可能一直挂起。
+
+### 6.10 用最小流水线验证 Runner
+
+刚创建 Runner 时，不建议马上上复杂构建，先用最简单的任务验证：
+
+```yaml
+stages:
+  - test
+
+test-job:
+  stage: test
+  tags:
+    - mac-local-ceshi
+  script:
+    - pwd
+    - whoami
+    - docker --version
+```
+
+如果这一步能成功，基本说明：
+
+- Runner 在线
+- 标签匹配
+- Shell 执行器能正常工作
+
+### 6.11 找不到 Runner 时，优先查这几个位置
+
+如果以后你又忘了 Runner 在哪，优先查下面这些地方：
+
+1. 查看可执行文件位置
+
+```bash
+which gitlab-runner
+```
+
+2. 查看配置目录
+
+```bash
+ls -la ~/.gitlab-runner
+```
+
+3. 查看配置文件
+
+```bash
+sed -n '1,200p' ~/.gitlab-runner/config.toml
+```
+
+4. 查看是否作为服务存在
+
+```bash
+launchctl list | grep gitlab
+brew services list
+```
+
+### 6.12 常见问题排查
+
+#### 问题 1：流水线一直 pending
+
+优先检查：
+
+- Runner 是否在线
+- `.gitlab-ci.yml` 的 `tags` 是否和 Runner 一致
+- 当前 Runner 是否允许执行该项目任务
+
+#### 问题 2：Runner 在线，但任务执行失败
+
+优先检查：
+
+- 本机有没有安装 `docker`
+- 本机用户是否有权限执行 `docker`
+- 流水线脚本命令能不能在本机终端直接执行
+
+#### 问题 3：终端关掉后 Runner 消失
+
+原因通常是：
+
+- 你是用 `gitlab-runner run` 手动启动的
+
+解决思路：
+
+- 重新手动启动
+- 或改成后台服务方式运行
+
+#### 问题 4：换了机器后 Runner 失效
+
+常见处理方式：
+
+- 在新机器重新安装 `gitlab-runner`
+- 重新注册 Runner
+- 更新新的标签和配置
+
+#### 问题 5：token 泄漏
+
+如果你把 `config.toml` 发给别人，或者误提交到仓库，建议立刻：
+
+1. 去 GitLab 后台删除或重建对应 Runner
+2. 重新生成认证信息
+3. 重新注册本地 Runner
+
+### 阶段 C：再做 Docker 化
+
+1. 新建 `Dockerfile`
+2. 选择合适的 Node 基础镜像
+3. 在镜像里执行 `npm install`
+4. 在镜像里执行 `npm run build`
+5. 处理端口、监听地址、启动命令
+6. 本地先验证：
+
+```bash
+docker build -t vue-cicd .
+docker run -p 80:80 vue-cicd
+```
+
+### 阶段 D：把 Docker 构建接到 CI
+
+1. 在 `.gitlab-ci.yml` 中定义 `build` 阶段
+2. 在流水线中执行 `docker build`
+3. 打印镜像列表确认构建成功
+4. 限制 `main` 分支触发，保持流程稳定
+
+## 7. 当前还没做完的 CD 部分
+
+你现在更偏向于完成了 `CI`，还没有完整进入 `CD`。下一阶段如果继续学习，建议按下面顺序推进：
+
+1. 先确定部署目标
+   - 部署到哪台服务器
+   - 是 Docker 容器部署，还是静态文件部署
+
+2. 让 CI 产出可发布制品
+   - Docker 镜像
+   - 或 `dist/` 静态资源
+
+3. 接入镜像仓库
+   - 如 GitLab Container Registry
+   - 或其他私有镜像仓库
+
+4. 在流水线中增加部署阶段
+   - `build`
+   - `push`
+   - `deploy`
+
+5. 让部署自动执行
+   - 推送到 `main` 自动部署测试环境
+   - 打标签后部署正式环境
+
+6. 增加回滚和环境变量管理
+   - 镜像版本号
+   - 服务器地址
+   - SSH 密钥
+   - 生产配置
+
+## 8. 我对当前仓库的补充观察
+
+为了方便你后面继续做 CD，这里补充两点当前现状：
+
+- 当前项目仍然保留了较多 Vue 官方模板内容，业务页面还没有开始建设
+- 当前重点是 CI/CD 学习，没有问题，后续完全可以在这个项目上继续做部署实验
+
+另外，当前仓库里的 `README.md` 看起来还保留了合并冲突标记，后面如果你愿意，可以单独清理一下，但这不影响你继续学习 CI/CD。
+
+## 9. 一句话总结
+
+到现在为止，这个项目已经完成了“前端项目初始化 + Docker 化 + GitLab CI 构建验证”的学习闭环，下一步最自然的方向就是继续补齐 `CD`，也就是把构建产物真正自动部署出去。
