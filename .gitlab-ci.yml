@@ -1,5 +1,6 @@
 stages:
   - build
+  - deploy
 
 构建!:
   stage: build
@@ -26,7 +27,7 @@ stages:
     - pwd
     - docker stop vue-cicd-container || true
     - docker rm vue-cicd-container || true
-    - docker run  --name vue-cicd-container -p 8080:80 vue-cicd:latest # -d 代表后台运行 不会占用一个终端
+    - docker run -d --name vue-cicd-container -p 8080:80 vue-cicd:latest # -d 代表后台运行 不会占用一个终端,必须加-d 因为如果在前端启动 job就会一直挂着,导致后续的job无法运行
     - echo "部署完成,请问 http://localhost:8080 查看效果"
   only:
     - main
