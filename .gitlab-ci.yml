@@ -1,11 +1,11 @@
 stages:
   - build
 
-打包!:
+构建!:
   stage: build
   tags:
-    #- mac-local-ceshi mac本地runner
-    - zzg_liupengServer #鹏哥服务器上的runner
+    - mac-local-ceshi #mac本地runner
+    # - zzg_liupengServer #鹏哥服务器上的runner 要求的服务器配置高,跑不起来,4核8g pass
   script:
     - echo "连接成功,开始构建"
     - pwd
@@ -15,5 +15,18 @@ stages:
     - docker images
     - echo "查看vue-cicd镜像"
     - docker images | grep vue-cicd # 查看构建好的镜像
+  only:
+    - main
+部署!:
+  stage: deploy
+  tags:
+    - mac-local-ceshi #mac本地runner
+  script:
+    - echo "开始部署 CD"
+    - pwd
+    - docker stop vue-cicd-container || true
+    - docker rm vue-cicd-container || true
+    - docker run  --name vue-cicd-container -p 8080:80 vue-cicd:latest # -d 代表后台运行 不会占用一个终端
+    - echo "部署完成,请问 http://localhost:8080 查看效果"
   only:
     - main
