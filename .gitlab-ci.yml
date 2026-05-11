@@ -5,7 +5,7 @@ stages:
   stage: build
   tags:
     #- mac-local-ceshi mac本地runner
-    #- mac-local-ceshi 鹏哥服务器上的runner
+    - zzg_liupengServer #鹏哥服务器上的runner
   script:
     - echo "连接成功,开始构建"
     - pwd
