@@ -1,3 +1,6 @@
+variables:
+  DOCKER_FILE: Dockerfile_container
+
 stages:
   - build
   - push
@@ -9,7 +12,8 @@ stages:
       changes:
         - src/**/*
         - public/**/*
-        - Dockerfile
+        - Dockerfile_nginx
+        - Dockerfile_container
         - .dockerignore
         - package.json
         - package-lock.json
@@ -19,6 +23,7 @@ stages:
         - tsconfig.json
         - tsconfig.app.json
         - tsconfig.node.json
+        - nginx.conf
 
 构建!:
   stage: build
@@ -27,7 +32,7 @@ stages:
   script:
     - echo "连接成功,开始构建"
     - pwd
-    - DOCKER_BUILDKIT=0 docker build -t vue-cicd . # 在当前目录（.）构建一个 Docker 镜像，并给它起个名字叫 vue-cicd，标签是 latest。
+    - DOCKER_BUILDKIT=0 docker build -f $DOCKER_FILE -t vue-cicd . # 在当前目录（.）构建一个 Docker 镜像，并给它起个名字叫 vue-cicd，标签是 latest。
     - echo "构建完成"
     - echo "镜像列表:"
     - docker images
