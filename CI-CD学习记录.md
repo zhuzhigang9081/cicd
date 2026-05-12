@@ -415,6 +415,169 @@ docker run -d --name vue-cicd-container -p 8080:80 registry.jihulab.com/<namespa
 
 到这一步，你已经从“本地单机容器化部署”进一步走到了“接通镜像仓库”的阶段。
 
+### 第 14 步：理解基于 Registry 的 CD 脚本写法
+
+当镜像仓库手动链路跑通后，下一步就开始理解“如何把这些命令写进 `.gitlab-ci.yml`”。
+
+这一阶段重点不是立刻改文件，而是先把几个关键概念理解清楚：
+
+- GitLab 里的 Registry 变量从哪里来
+- `docker login` 为什么这样写
+- `--password-stdin` 是什么意思
+- `docker tag` 是不是必须
+- `build` 时直接打远程 tag 和后续再 `tag` 有什么区别
+
+#### 14.1 常见 Registry 变量从哪里来
+
+在 GitLab CI/CD 里，像下面这些变量很多都不是手工定义的，而是 GitLab 在 job 运行时自动注入的预定义变量：
+
+- `CI_REGISTRY`
+- `CI_REGISTRY_IMAGE`
+- `CI_REGISTRY_USER`
+- `CI_REGISTRY_PASSWORD`
+
+可以这样理解：
+
+- `CI_REGISTRY`：镜像仓库地址
+- `CI_REGISTRY_IMAGE`：当前项目对应的镜像仓库路径
+- `CI_REGISTRY_USER`：CI 登录镜像仓库时的用户名
+- `CI_REGISTRY_PASSWORD`：CI 登录镜像仓库时的密码
+
+这一阶段学到的关键点是：
+
+- 不是所有变量都要去 `Settings > CI/CD > Variables` 里手动建
+- 以 `CI_` 开头的很多变量，本身就是 GitLab 自动提供的
+
+#### 14.2 `docker login` 这句命令是什么意思
+
+CD 脚本中常见的一句是：
+
+```bash
+echo "$CI_REGISTRY_PASSWORD" | docker login $CI_REGISTRY -u $CI_REGISTRY_USER --password-stdin
+```
+
+这句命令可以拆成三部分理解：
+
+1. `echo "$CI_REGISTRY_PASSWORD"`
+   - 取出 GitLab CI 自动提供的镜像仓库密码
+
+2. `|`
+   - 管道符，把前面的输出传给后面的命令
+
+3. `docker login $CI_REGISTRY -u $CI_REGISTRY_USER --password-stdin`
+   - 用给定用户名登录镜像仓库，并且从标准输入读取密码
+
+用一句更口语化的话说，就是：
+
+- 用 GitLab 自动给我的账号和密码，自动登录 JiHuLab 的镜像仓库
+
+#### 14.3 `--password-stdin` 是什么意思
+
+这一阶段还专门理解了：
+
+```bash
+--password-stdin
+```
+
+它的意思是：
+
+- 不把密码直接写在命令参数里
+- 而是从标准输入里读取密码
+
+这样做的好处是：
+
+- 更安全
+- 不容易把密码直接暴露在命令历史里
+- 也更适合写在 CI 脚本中
+
+所以可以把它记成一句话：
+
+- 密码不是手打在命令里，而是“喂”给 `docker login`
+
+#### 14.4 为什么有时候要 `docker tag`
+
+在 Registry 版本的 CD 脚本里，常见会看到：
+
+```bash
+docker build -t vue-cicd:latest .
+docker tag vue-cicd:latest $CI_REGISTRY_IMAGE:latest
+docker push $CI_REGISTRY_IMAGE:latest
+```
+
+这一阶段理解到的重点是：
+
+- `docker tag` 不是重新构建镜像
+- 它只是给同一个镜像再起一个名字
+
+也就是说：
+
+- `vue-cicd:latest` 是一个名字
+- `$CI_REGISTRY_IMAGE:latest` 也是一个名字
+- 这两个名字可以指向同一个镜像
+
+所以 `docker tag` 更像是：
+
+- 给现有镜像创建一个“发布用别名”
+
+#### 14.5 `docker tag` 不是必须的
+
+如果你一开始构建镜像时，就直接用远程仓库路径打 tag：
+
+```bash
+docker build -t $CI_REGISTRY_IMAGE:latest .
+```
+
+那么后面完全可以直接：
+
+```bash
+docker push $CI_REGISTRY_IMAGE:latest
+```
+
+这种情况下，就不一定还需要额外的：
+
+```bash
+docker tag vue-cicd:latest $CI_REGISTRY_IMAGE:latest
+```
+
+所以这一步的理解是：
+
+- `docker tag` 不是必须动作
+- 它只是在“先用本地名 build，再换成远程名 push”的写法里比较常见
+
+#### 14.6 两种写法的区别
+
+这一阶段最终把 Registry 版本的脚本理解成两种思路：
+
+第一种：先 build 本地名，再 tag 成远程名
+
+```bash
+docker build -t vue-cicd:latest .
+docker tag vue-cicd:latest $CI_REGISTRY_IMAGE:latest
+docker push $CI_REGISTRY_IMAGE:latest
+```
+
+第二种：build 时直接打远程 tag
+
+```bash
+docker build -t $CI_REGISTRY_IMAGE:latest .
+docker push $CI_REGISTRY_IMAGE:latest
+```
+
+第一种更适合教学和本地调试，因为：
+
+- 本地镜像名更直观
+- 更容易区分“本地镜像”和“发布镜像”
+
+第二种更简洁，因为：
+
+- 少一步 `docker tag`
+- 逻辑更直接
+
+这一阶段的收获是：
+
+- 自己已经不只是“会照着命令抄”
+- 而是开始理解每一条 Registry/CD 命令为什么这么写
+
 ## 4. 到目前为止，你实际上完成了什么
 
 如果把上面的过程压缩成一句话，那么当前项目已经完成了下面几件核心事情：
@@ -429,6 +592,7 @@ docker run -d --name vue-cicd-container -p 8080:80 registry.jihulab.com/<namespa
 8. 让容器镜像可以真正运行起来，并通过端口映射访问页面
 9. 完成了基于本地 Runner 的自动部署闭环
 10. 手动打通了 JiHuLab Container Registry 的推送和拉取链路
+11. 理解了基于 Registry 的 CD 脚本中变量、登录、打 tag 的核心原理
 
 ## 5. 如果重新从头做一遍，建议按这个顺序
 
@@ -1026,4 +1190,4 @@ http://localhost:8080
 
 ## 10. 一句话总结
 
-到现在为止，这个项目已经完成了“前端项目初始化 + Docker 化 + GitLab CI + 本地自动部署 + JiHuLab 镜像仓库接通”的学习闭环，下一步最自然的方向就是把手动的镜像推送/拉取流程升级成自动化流水线，或者进一步迁移到服务器部署。
+到现在为止，这个项目已经完成了“前端项目初始化 + Docker 化 + GitLab CI + 本地自动部署 + JiHuLab 镜像仓库接通 + Registry 版 CD 脚本原理理解”的学习闭环，下一步最自然的方向就是把手动的镜像推送/拉取流程升级成自动化流水线，或者进一步迁移到服务器部署。
