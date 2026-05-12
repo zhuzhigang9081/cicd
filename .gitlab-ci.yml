@@ -1,12 +1,12 @@
 stages:
   - build
+  - push
   - deploy
 
 构建!:
   stage: build
   tags:
     - mac-local-ceshi #mac本地runner
-    # - zzg_liupengServer #鹏哥服务器上的runner 要求的服务器配置高,跑不起来,4核8g pass
   script:
     - echo "连接成功,开始构建"
     - pwd
@@ -18,6 +18,27 @@ stages:
     - docker images | grep vue-cicd # 查看构建好的镜像
   only:
     - main
+
+发布到镜像仓库!:
+  stage: push
+  tags:
+    - mac-local-ceshi #mac本地runner
+  script:
+    - echo "连接成功,登录到镜像仓库"
+    - pwd
+    # 取出 GitLab 自动提供的 Registry 密码
+    # 通过管道传给 docker login
+    # 用 GitLab 自动提供的用户名和仓库地址完成登录
+    # --password-stdin 代表密码从标准输入读取,而不是从环境变量中读取
+    - echo "$CI_REGISTRY_PASSWORD" | docker login $CI_REGISTRY -u $CI_REGISTRY_USER --password-stdin
+    - echo "登录成功"
+    # 重新打tag,目的是为了更新镜像的标签,保证镜像名称和远程仓库的要求的镜像名称一致
+    - echo "重新打tag"
+    - docker tag vue-cicd:latest $CI_REGISTRY_IMAGE:latest
+    - echo "推送到镜像仓库"
+    - docker push $CI_REGISTRY_IMAGE:latest
+  only:
+    - main
 部署!:
   stage: deploy
   tags:
@@ -25,9 +46,17 @@ stages:
   script:
     - echo "开始部署 CD"
     - pwd
+    - echo "登录到镜像仓库"
+    - echo "$CI_REGISTRY_PASSWORD" | docker login $CI_REGISTRY -u $CI_REGISTRY_USER --password-stdin
+    - echo "登录成功"
+    - echo "拉取最新镜像"
+    - docker pull $CI_REGISTRY_IMAGE:latest
+    - echo "停止旧容器"
     - docker stop vue-cicd-container || true
+    - echo "删除旧容器"
     - docker rm vue-cicd-container || true
-    - docker run -d --name vue-cicd-container -p 8080:80 vue-cicd:latest # -d 代表后台运行 不会占用一个终端,必须加-d 因为如果在前端启动 job就会一直挂着,导致后续的job无法运行
+    - echo "启动新容器"
+    - docker run -d --name vue-cicd-container -p 8080:80 $CI_REGISTRY_IMAGE:latest
     - echo "部署完成,请问 http://localhost:8080 查看效果"
   only:
     - main

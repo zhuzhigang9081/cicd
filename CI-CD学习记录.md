@@ -364,6 +364,8 @@ docker run -d --name vue-cicd-container -p 8080:80 vue-cicd:latest
 DOCKER_BUILDKIT=0 docker build -t vue-cicd .
 ```
 
+### 备注,这块的内容在git仓库中的容器仓库中有提示
+
 2. 登录 JiHuLab Registry
 
 ```bash
