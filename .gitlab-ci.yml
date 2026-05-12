@@ -2,6 +2,23 @@ stages:
   - build
   - push
   - deploy
+# 添加公共规则,作用是文档上传不触发构建和部署
+.common_rules:
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        - src/**/*
+        - public/**/*
+        - Dockerfile
+        - .dockerignore
+        - package.json
+        - package-lock.json
+        - .gitlab-ci.yml
+        - index.html
+        - vite.config.ts
+        - tsconfig.json
+        - tsconfig.app.json
+        - tsconfig.node.json
 
 构建!:
   stage: build
@@ -16,6 +33,8 @@ stages:
     - docker images
     - echo "查看vue-cicd镜像"
     - docker images | grep vue-cicd # 查看构建好的镜像
+  extends:
+    - .common_rules
   only:
     - main
 
@@ -37,6 +56,8 @@ stages:
     - docker tag vue-cicd:latest $CI_REGISTRY_IMAGE:latest
     - echo "推送到镜像仓库"
     - docker push $CI_REGISTRY_IMAGE:latest
+  extends:
+    - .common_rules
   only:
     - main
 部署!:
@@ -58,5 +79,7 @@ stages:
     - echo "启动新容器"
     - docker run -d --name vue-cicd-container -p 8080:80 $CI_REGISTRY_IMAGE:latest
     - echo "部署完成,请问 http://localhost:8080 查看效果"
+  extends:
+    - .common_rules
   only:
     - main
