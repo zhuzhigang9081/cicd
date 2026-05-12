@@ -1,5 +1,5 @@
 variables:
-  DOCKER_FILE: Dockerfile_container
+  DOCKER_FILE: Dockerfile_nginx
 
 stages:
   - build
