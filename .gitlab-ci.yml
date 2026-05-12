@@ -35,8 +35,8 @@ stages:
     - docker images | grep vue-cicd # 查看构建好的镜像
   extends:
     - .common_rules
-  only:
-    - main
+  # only: # 和extends 冲突,不能同时使用
+  #   - main
 
 发布到镜像仓库!:
   stage: push
@@ -58,8 +58,8 @@ stages:
     - docker push $CI_REGISTRY_IMAGE:latest
   extends:
     - .common_rules
-  only:
-    - main
+  # only:
+  #   - main
 部署!:
   stage: deploy
   tags:
@@ -81,5 +81,5 @@ stages:
     - echo "部署完成,请问 http://localhost:8080 查看效果"
   extends:
     - .common_rules
-  only:
-    - main
+  # only:
+  #   - main
