@@ -578,6 +578,46 @@ docker push $CI_REGISTRY_IMAGE:latest
 - 自己已经不只是“会照着命令抄”
 - 而是开始理解每一条 Registry/CD 命令为什么这么写
 
+### 第 15 步：把 Docker 依赖安装优化成 `npm ci`
+
+在前面的镜像构建流程里，最初使用的是：
+
+```bash
+npm install
+```
+
+后面做了一次针对 CI/CD 场景的优化，把它改成了：
+
+```bash
+npm ci
+```
+
+同时，`Dockerfile` 中也配合改成先复制锁文件再安装依赖：
+
+```dockerfile
+COPY package*.json ./
+RUN npm ci
+```
+
+这一阶段的核心理解是：
+
+- `npm install` 更偏向日常本地开发
+- `npm ci` 更偏向 CI/CD、Docker、自动化构建环境
+
+之所以在这里更推荐 `npm ci`，主要有几个原因：
+
+1. 它会严格按照 `package-lock.json` 安装依赖
+2. 构建结果更稳定、更可复现
+3. 更适合自动化环境
+4. 一般也会比 `npm install` 更干净
+
+这一阶段的经验可以总结为：
+
+- 本地开发可以继续使用 `npm install`
+- 进入 Docker 构建和 CI/CD 环境后，优先考虑 `npm ci`
+
+这一步虽然不改变整体发布流程，但它提高了镜像构建过程的一致性，也让 CI/CD 这条链路更贴近正式工程实践。
+
 ## 4. 到目前为止，你实际上完成了什么
 
 如果把上面的过程压缩成一句话，那么当前项目已经完成了下面几件核心事情：
@@ -593,6 +633,7 @@ docker push $CI_REGISTRY_IMAGE:latest
 9. 完成了基于本地 Runner 的自动部署闭环
 10. 手动打通了 JiHuLab Container Registry 的推送和拉取链路
 11. 理解了基于 Registry 的 CD 脚本中变量、登录、打 tag 的核心原理
+12. 将 Docker 构建中的依赖安装优化为更适合 CI/CD 的 `npm ci`
 
 ## 5. 如果重新从头做一遍，建议按这个顺序
 
