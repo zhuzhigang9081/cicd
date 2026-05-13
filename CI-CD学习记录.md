@@ -7,12 +7,13 @@
 当前时间点是 2026-05-11，仓库当前状态已经可以：
 
 - 本地执行 `npm run build`
-- 使用 `Dockerfile` 构建镜像
+- 使用 Docker 构建镜像
 - 通过 GitLab CI 在 `main` 分支触发构建任务
 - 通过 GitLab CI 自动停止旧容器并启动新容器
 - 在本机通过 `http://localhost:8080` 访问最新部署结果
 - 手动推送镜像到 JiHuLab Container Registry
 - 手动从 JiHuLab Container Registry 拉取镜像并启动容器
+- 使用 `Nginx` 托管前端静态文件并完成部署
 
 ## 2. 当前项目状态
 
@@ -30,7 +31,8 @@
 
 - `package.json`：定义本地开发、构建、预览命令
 - `.gitlab-ci.yml`：定义 GitLab CI 流水线
-- `Dockerfile`：定义镜像构建方式
+- `Dockerfile` / `Dockerfile_nginx`：定义镜像构建方式
+- `nginx.conf`：定义 Nginx 静态资源与前端路由规则
 - `.dockerignore`：控制哪些文件不进入镜像构建上下文
 
 ## 3. 从 0 到当前的实际步骤
@@ -691,6 +693,231 @@ extends:
 
 这一步虽然没有改变部署结果本身，但它明显提升了 CI/CD 流水线的使用体验，也让这份学习项目开始具备“按变更内容触发”的意识。
 
+### 第 17 步：从 `vite preview` 迁移到 `Nginx` 静态部署
+
+这是这个项目里比较重要的一个收官阶段。
+
+在前面的实现里，项目虽然已经可以通过 Docker 和 CI/CD 跑起来，但容器内部真正提供页面的是：
+
+```bash
+npm run preview
+```
+
+也就是：
+
+- 基于 `Node`
+- 启动 `vite preview`
+- 用 Vite 的预览服务对外提供页面
+
+这一阶段最终把运行方式升级成了更标准的前端静态部署方案：
+
+- `Node` 只负责构建
+- `Nginx` 只负责运行
+- 真正对外提供页面的是 `Nginx`
+
+#### 17.1 迁移前后的核心区别
+
+迁移前：
+
+- 容器基础镜像是 `node`
+- 构建和运行都在同一个 Node 容器里完成
+- 容器启动后执行的是 `vite preview`
+
+迁移后：
+
+- 第一阶段使用 `node` 构建 `dist/`
+- 第二阶段使用 `nginx` 托管静态文件
+- 容器启动后执行的是 `nginx`
+
+这一阶段最核心的理解是：
+
+- 以前部署的是“一个能运行 Vite 预览服务的 Node 容器”
+- 现在部署的是“一个提供 `dist/` 静态文件的 Nginx 容器”
+
+#### 17.2 Dockerfile 的结构变化
+
+迁移后的 Dockerfile 思路变成了多阶段构建：
+
+第一阶段：
+
+```dockerfile
+FROM node:20-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+```
+
+这一步的作用是：
+
+- 把源码复制进容器
+- 安装依赖
+- 执行构建
+- 产出 `/app/dist`
+
+第二阶段：
+
+```dockerfile
+FROM nginx:stable-alpine3.21-perl
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=builder /app/dist /usr/share/nginx/html
+EXPOSE 80
+CMD ["nginx", "-g", "daemon off;"]
+```
+
+这一步的作用是：
+
+- 使用 `nginx` 作为最终运行环境
+- 把前面 builder 阶段生成的 `dist` 复制进 Nginx 静态目录
+- 启动 Nginx 前台服务
+
+#### 17.3 为什么要用 `COPY --from=builder`
+
+这一阶段还重点理解了：
+
+```dockerfile
+COPY --from=builder /app/dist /usr/share/nginx/html
+```
+
+它的意思不是从宿主机复制，而是：
+
+- 从前一个名为 `builder` 的 Docker 构建阶段里
+- 把 `/app/dist` 拿过来
+- 放到当前 Nginx 容器里
+
+这样做的意义是：
+
+- 不依赖宿主机本地是否提前执行过 `npm run build`
+- 构建过程更闭环
+- Docker/CI/CD 环境更稳定
+
+#### 17.4 Nginx 配置的作用
+
+这一步还新增了 `nginx.conf`，核心配置大致是：
+
+```nginx
+server {
+    listen 80;
+    server_name localhost;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location /assets/ {
+        try_files $uri =404;
+    }
+}
+```
+
+这份配置的主要作用是：
+
+1. 让 Nginx 监听 `80` 端口
+2. 从 `/usr/share/nginx/html` 提供静态文件
+3. 支持 Vue Router 的前端路由刷新
+4. 对 `/assets/` 这类静态资源严格返回真实文件
+
+其中最重要的一句是：
+
+```nginx
+try_files $uri $uri/ /index.html;
+```
+
+它的意义是：
+
+- 先找真实文件
+- 再找目录
+- 如果都找不到，就回退到 `index.html`
+
+这正是单页应用在 history 路由模式下避免刷新 404 的关键。
+
+#### 17.5 `EXPOSE 80` 和 `listen 80` 的理解
+
+这一阶段还进一步把几个端口概念理顺了：
+
+- `listen 80;`
+  - 决定真正监听端口的是 Nginx 本身
+
+- `EXPOSE 80`
+  - 只是镜像层面的声明，告诉阅读者和工具“这个镜像主要对外使用 80 端口”
+
+- `docker run -p 8080:80`
+  - 决定宿主机端口如何映射到容器端口
+
+也就是说，真正起作用的是：
+
+1. Nginx 自己监听 `80`
+2. Docker 把宿主机 `8080` 转发到容器 `80`
+
+#### 17.6 为什么 Header 里会出现 `Server: nginx/...`
+
+迁移完成后，在浏览器开发者工具里可以明显看到：
+
+- 响应头里出现了 `Server: nginx/...`
+
+这一步也帮助区分了两种方案：
+
+- 以前是 `vite preview` 在响应请求
+- 现在是 `nginx` 在响应请求
+
+所以它不是“有没有容器化”的区别，而是：
+
+- 容器里到底是谁在处理 HTTP 请求
+
+#### 17.7 CI/CD 配置如何配合迁移
+
+这一阶段中，`.gitlab-ci.yml` 的主流程并没有被推翻，仍然保留：
+
+- `build`
+- `push`
+- `deploy`
+
+变化主要有两点：
+
+1. 将新的 Docker 文件名提取成变量，例如：
+
+```yaml
+variables:
+  DOCKER_FILE: Dockerfile_nginx
+```
+
+2. 构建命令改为：
+
+```bash
+docker build -f $DOCKER_FILE -t vue-cicd .
+```
+
+同时，触发规则中也把：
+
+- `Dockerfile_nginx`
+- `nginx.conf`
+
+纳入了 `changes` 范围，确保这些部署关键文件变化时，流水线能自动触发。
+
+#### 17.8 这一阶段的最终收获
+
+完成这一步后，这个项目就不只是学会了“让前端页面在容器里跑起来”，而是进一步理解了：
+
+- 前端项目为什么常用 `Nginx` 做静态部署
+- `Node` 和 `Nginx` 在部署链路里的职责区别
+- 多阶段 Docker 构建到底解决了什么问题
+- 为什么生产环境更倾向于托管 `dist/`，而不是长期运行 `vite preview`
+
+这一阶段可以看作整个学习项目的最终收官版本，因为到这里为止，你已经把：
+
+- 本地构建
+- Docker 容器化
+- GitLab CI
+- 本地 CD
+- JiHuLab 镜像仓库
+- 触发优化
+- Nginx 静态部署
+
+这一整条链路都完整跑通了。
+
 ## 4. 到目前为止，你实际上完成了什么
 
 如果把上面的过程压缩成一句话，那么当前项目已经完成了下面几件核心事情：
@@ -708,6 +935,7 @@ extends:
 11. 理解了基于 Registry 的 CD 脚本中变量、登录、打 tag 的核心原理
 12. 将 Docker 构建中的依赖安装优化为更适合 CI/CD 的 `npm ci`
 13. 通过提取公共 `rules`，实现了“文档更新不触发流水线”的触发优化
+14. 将运行方案从 `vite preview` 升级为更贴近生产环境的 `Nginx` 静态部署
 
 ## 5. 如果重新从头做一遍，建议按这个顺序
 
@@ -1305,4 +1533,4 @@ http://localhost:8080
 
 ## 10. 一句话总结
 
-到现在为止，这个项目已经完成了“前端项目初始化 + Docker 化 + GitLab CI + 本地自动部署 + JiHuLab 镜像仓库接通 + Registry 版 CD 脚本原理理解”的学习闭环，下一步最自然的方向就是把手动的镜像推送/拉取流程升级成自动化流水线，或者进一步迁移到服务器部署。
+到现在为止，这个项目已经完成了“前端项目初始化 + Docker 化 + GitLab CI + 本地自动部署 + JiHuLab 镜像仓库接通 + Registry 版 CD 脚本原理理解 + Nginx 静态部署”的学习闭环。对这个练习项目来说，核心目标已经完整达成，后续即使不再继续扩展，也已经具备了一条比较完整的前端 CI/CD 学习链路。
